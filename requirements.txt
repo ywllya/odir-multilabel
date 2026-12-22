@@ -1,0 +1,15 @@
+# Deep learning
+torch>=2.0.0            # rețeaua neuronală + antrenarea pe GPU
+torchvision>=0.15.0    # ResNet50, MobileNetV2 preantrenate + transformări de imagini
+
+# Date si numere
+numpy>=1.24.0
+pandas>=2.0.0           # citirea full_df.csv
+pillow>=9.5.0           # deschiderea imaginilor .jpg
+
+# Metrici si split
+scikit-learn>=1.3.0     # F1, balanced accuracy, AUC, kappa, split
+
+# Utilitare
+tqdm>=4.65.0            # bara de progres la antrenare
+matplotlib>=3.7.0       # grafice pentru raport (curbe, matrice de confuzie)
