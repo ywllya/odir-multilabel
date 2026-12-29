@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Problema (≈1 pagină)
+## 1. Problema
 
 ### 1.1 Context și motivație
 Bolile oculare precum retinopatia diabetică, glaucomul, cataracta sau degenerescența
@@ -67,14 +67,14 @@ care proiectul nostru le acoperă:
 
 ---
 
-## 2. Starea artei — SOTA (≈2 pagini)
+## 2. Starea artei — SOTA
 
 Această secțiune este documentul SOTA (vezi `docs/sota.md`), inserat aici integral
 în versiunea finală a PDF-ului.
 
 ---
 
-## 3. Metodologie (≈5 pagini)
+## 3. Metodologie
 
 ### 3.1 Datele
 Am folosit setul ODIR-5K în varianta publică de pe Kaggle
@@ -234,7 +234,13 @@ seed-uri.
 
 ---
 
-## 4. Rezultate (≈2 pagini)
+## 4. Rezultate
+
+Prezentăm întâi tabelul cu toate cele 8 configurații (secțiunea 4.1), apoi comentăm pe
+rând cei trei factori studiați — strategia, arhitectura și tipul de etichetare — și
+analiza erorilor (4.2), și în final figurile de suport (4.3). Figurile detaliate (curbe
+ROC, matrice de confuzie, Grad-CAM) sunt generate pentru configurația cu cel mai bun
+scor ODIR din tabel, și anume ResNet50 cu fine-tuning pe etichetare pe ochi.
 
 ### 4.1 Tabel comparativ (medie ± deviație pe seed-uri)
 
@@ -285,10 +291,13 @@ etichetarea pe ochi, mai curată, este mai ușor de învățat. Câștigul de ~0
 scorul ODIR este mai mare decât diferența dintre cele două arhitecturi, deci felul în
 care sunt construite etichetele contează mai mult decât alegerea modelului.
 
-**Analiza erorilor.** Din raportul per-clasă și matricele de confuzie (secțiunea 11 a
-notebook-ului), clasele rare (Hipertensiune, Altele) au recall mic — modelul le ratează
-des, în linie cu observația lui Karthikayan (recall ~0,2 pe „Altele”). Clasele frecvente
-(Normal, Diabet) și cele cu semne vizuale clare (Cataractă, Miopie) merg mult mai bine.
+**Analiza erorilor.** Din raportul per-clasă și matricele de confuzie (secțiunea 9 a
+notebook-ului, generate pentru cea mai bună configurație), clasele rare (Hipertensiune,
+Altele) au recall mic — modelul le ratează des, în linie cu observația lui Karthikayan
+(recall ~0,2 pe „Altele”). Clasele frecvente (Normal, Diabet) și cele cu semne vizuale
+clare (Cataractă, Miopie) merg mult mai bine. Hărțile Grad-CAM arată că modelul se
+concentrează pe regiuni relevante medical (disc optic, vase, zona maculară), ceea ce
+sugerează că decizia nu se bazează pe artefacte de imagine.
 
 ### 4.3 Figuri
 - `class_balance.png` — distribuția claselor (pe pacient vs. pe ochi)
@@ -298,7 +307,7 @@ des, în linie cu observația lui Karthikayan (recall ~0,2 pe „Altele”). Cla
 
 ---
 
-## 5. Concluzii (≈1 pagină)
+## 5. Concluzii
 
 **Răspunsul la întrebarea de cercetare.** Cea mai bună combinație este ResNet50 cu
 fine-tuning complet (scor ODIR 0,577 pe pacient; **0,660 pe ochi**, macro-F1 0,596).
@@ -313,16 +322,31 @@ de eticheta oficială pe pacient.
 ponderată, în acord cu Li et al. și Karthikayan.
 
 **Contribuția proprie.** Am aplicat un protocol comun (split pe pacient, 3 seed-uri cu
-deviație raportată) și am comparat două etichetări. Rezultatele parțiale arată că
-etichetarea pe ochi, reconstruită din diagnosticul fiecărui ochi, e mai curată și mai
-ușor de învățat decât eticheta oficială pe pacient.
+deviație raportată) și am comparat două etichetări. Rezultatele arată, pe toate cele
+patru combinații arhitectură × strategie, că etichetarea pe ochi, reconstruită din
+diagnosticul fiecărui ochi, este mai curată și mai ușor de învățat decât eticheta
+oficială pe pacient.
 
-**Limite.** Dataset mic (subsetul public, ~6400 imagini) și puternic dezechilibrat;
-etichetarea pe ochi e reconstruită din text și poate conține erori; 15 epoci fără early
-stopping duc la un oarecare overfitting la fine-tuning (loss de train foarte mic, AUC de
-test moderat); fără validare clinică; nu e triaj (lipsește scorul de severitate).
+**Limite.** Lucrăm cu subsetul public (~6400 imagini), mic și puternic dezechilibrat;
+etichetarea pe ochi este reconstruită din text și poate conține erori acolo unde
+diagnosticul e ambiguu; cele 15 epoci fără early stopping duc la un oarecare
+overfitting la fine-tuning (loss de antrenare foarte mic, dar AUC de test moderat);
+nu am făcut validare clinică; iar sistemul nu este un triaj propriu-zis, pentru că nu
+estimează severitatea.
 
-**Direcții viitoare.** Oversampling vs. pierdere ponderată (Bhati, Chłopowiec arată că
-oversampling-ul ajută); early stopping / regularizare împotriva overfitting-ului; model
-fundație precum RETFound (fezabil de fine-tunat chiar pe un T4); scor de severitate
-pentru un triaj propriu-zis.
+**Direcții viitoare.** Compararea oversampling vs. pierdere ponderată (Bhati și
+Chłopowiec arată că oversampling-ul ajută); early stopping și regularizare împotriva
+overfitting-ului; folosirea unui model fundație precum RETFound (fezabil de fine-tunat
+chiar pe un GPU T4); și adăugarea unui scor de severitate pentru un triaj real.
+
+---
+
+## 6. Reproductibilitate
+
+Codul complet este disponibil pe GitHub: `https://github.com/ywllya/odir-multilabel`.
+Repository-ul conține notebook-ul Colab (`notebooks/colab_run.ipynb`), lista de
+dependențe (`requirements.txt`) și documentația (`docs/`). Pentru a reproduce
+rezultatele: se deschide notebook-ul în Google Colab (runtime GPU T4), se adaugă un
+token Kaggle, apoi se rulează celulele în ordine. Datasetul se descarcă automat de pe
+Kaggle; nu este inclus în repository (vezi `.gitignore`). Toate rulările folosesc
+seed-uri fixe (42, 1, 2), astfel încât rezultatele să poată fi refăcute identic.
