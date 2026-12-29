@@ -291,13 +291,18 @@ etichetarea pe ochi, mai curată, este mai ușor de învățat. Câștigul de ~0
 scorul ODIR este mai mare decât diferența dintre cele două arhitecturi, deci felul în
 care sunt construite etichetele contează mai mult decât alegerea modelului.
 
-**Analiza erorilor.** Din raportul per-clasă și matricele de confuzie (secțiunea 9 a
-notebook-ului, generate pentru cea mai bună configurație), clasele rare (Hipertensiune,
-Altele) au recall mic — modelul le ratează des, în linie cu observația lui Karthikayan
-(recall ~0,2 pe „Altele”). Clasele frecvente (Normal, Diabet) și cele cu semne vizuale
-clare (Cataractă, Miopie) merg mult mai bine. Hărțile Grad-CAM arată că modelul se
-concentrează pe regiuni relevante medical (disc optic, vase, zona maculară), ceea ce
-sugerează că decizia nu se bazează pe artefacte de imagine.
+**Analiza erorilor.** Curbele ROC (figura `roc_curves.png`, pentru cea mai bună
+configurație) arată o ierarhie clară a claselor: bolile cu semne vizuale evidente sunt
+detectate foarte bine — Miopie (AUC 0,99), Cataractă (0,98), AMD (0,93) — urmate de
+Glaucom (0,85), Normal și Diabet (0,79 fiecare), în timp ce clasele rare și difuze au
+cele mai mici valori: Altele (0,71) și Hipertensiune (0,70). Matricele de confuzie
+(figura `confusion_per_class.png`) confirmă problema pe clasele rare: la Hipertensiune
+modelul a detectat corect doar 1 din 27 de cazuri pozitive (recall foarte mic), iar la
+Altele 35 din 104. În schimb, la Cataractă (37 din 45) și Miopie (34 din 39) recall-ul
+este ridicat. Tendința este în linie cu literatura (Karthikayan raportează recall ~0,2
+pe „Altele”). Harta Grad-CAM (figura `gradcam_example.png`) arată că modelul se
+concentrează pe regiuni relevante medical — discul optic și vasele — ceea ce sugerează
+că decizia nu se bazează pe artefacte de imagine.
 
 ### 4.3 Figuri
 - `class_balance.png` — distribuția claselor (pe pacient vs. pe ochi)

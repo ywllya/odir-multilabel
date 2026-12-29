@@ -1,10 +1,5 @@
 # Starea artei (SOTA): detecție multi-label de boli oculare pe ODIR-5K
 
-> Document de ~2 pagini. Încadrare: **detecție multi-label** a bolilor oculare din
-> imagini de fund de ochi (pre-screening), nu triaj în sens strict. Toate cifrele
-> provin din articolele originale (verificate în text); sursele marcate „secundar”
-> nu au fost consultate în original.
-
 ## 1. Întrebarea și criteriile de selecție
 
 **Întrebarea de cercetare.** Pe ODIR-5K, cu clase dezechilibrate și calcul limitat

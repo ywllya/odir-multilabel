@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ro"><head><meta charset="utf-8">
+<title>Detecție multi-label de boli oculare pe ODIR-5K</title>
+<style>
+body{font-family:Georgia,'Times New Roman',serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.5;color:#1a1a1a;}
+h1{font-size:24px;border-bottom:2px solid #333;padding-bottom:8px;}
+h2{font-size:19px;margin-top:28px;color:#13315c;}
+h3{font-size:16px;margin-top:20px;color:#333;}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13px;}
+th,td{border:1px solid #bbb;padding:5px 8px;text-align:left;}
+th{background:#eef2f7;}
+code{background:#f2f2f2;padding:1px 4px;border-radius:3px;font-family:Consolas,monospace;font-size:90%;}
+.figbox{border:2px dashed #c0392b;background:#fdf3f2;padding:18px;margin:12px 0;text-align:center;color:#c0392b;}
+hr{border:none;border-top:1px solid #ddd;margin:24px 0;}
+@media print{.figbox{border:1px solid #999;color:#333;background:#fafafa;}}
+</style></head><body>
+<h1>Detecție multi-label de boli oculare pe ODIR-5K</h1>
+<p><strong>Autori:</strong> Popa Iulia, Ghița Diana</p>
+<p><strong>Curs:</strong> Inteligență Artificială — Proiect 3</p>
+<p><strong>Cod sursă:</strong> https://github.com/ywllya/odir-multilabel</p>
+<hr>
+<h2>1. Problema</h2>
+<h3>1.1 Context și motivație</h3>
+<p>Bolile oculare precum retinopatia diabetică, glaucomul, cataracta sau degenerescența</p>
+<p>maculară legată de vârstă (AMD) sunt printre principalele cauze de pierdere a vederii</p>
+<p>la nivel mondial. Multe dintre ele pot fi oprite dacă sunt depistate devreme, însă</p>
+<p>numărul de oftalmologi este mult mai mic decât cel al pacienților, iar examinarea</p>
+<p>manuală a imaginilor de fund de ochi este lentă și depinde de experiența medicului.</p>
+<p>Un sistem automat care analizează imaginile și semnalează cazurile suspecte ar putea</p>
+<p>reduce din această povară, lăsând medicul să se concentreze pe cazurile incerte.</p>
+<h3>1.2 Sarcina</h3>
+<p>Rezolvăm o problemă de <strong>clasificare multi-label</strong> a imaginilor de fund de ochi</p>
+<p>(fundus) în 8 categorii: Normal (N), Diabet (D), Glaucom (G), Cataractă (C), AMD (A),</p>
+<p>Hipertensiune (H), Miopie (M) și Altele (O). Spre deosebire de clasificarea obișnuită,</p>
+<p>unde fiecare imagine primește o singură etichetă, aici un ochi poate avea mai multe</p>
+<p>boli în același timp (de exemplu diabet și glaucom). De aceea fiecare imagine primește</p>
+<p>un vector de 8 valori 0/1, câte una pentru fiecare boală (1 = prezentă, 0 = absentă),</p>
+<p>iar modelul decide independent, pentru fiecare dintre cele 8 clase, dacă boala este</p>
+<p>sau nu prezentă.</p>
+<p>Sistemul funcționează ca <strong>pre-screening</strong>: nu pune diagnosticul final, ci semnalează</p>
+<p>medicului imaginile suspecte, pentru a fi verificate cu prioritate. Precizăm că</p>
+<p>proiectul nu este un triaj în sens strict (ierarhizarea cazurilor după gravitate), ci</p>
+<p>o detecție multi-label a bolilor; un triaj propriu-zis ar avea nevoie de un scor de</p>
+<p>severitate, pe care datasetul nu îl oferă. Această delimitare este importantă pentru a</p>
+<p>nu promite mai mult decât demonstrează rezultatele.</p>
+<h3>1.3 Stakeholderi</h3>
+<p>Un astfel de sistem ar afecta mai mulți actori: <strong>medicul oftalmolog</strong> (câștigă timp,</p>
+<p>verifică întâi cazurile semnalate), <strong>pacientul</strong> (diagnostic mai rapid când e grav),</p>
+<p>și <strong>clinica</strong> (mai multe examinări pe zi). Pentru toți, costul cel mai mare îl au</p>
+<p>alarmele false și, mai ales, cazurile ratate (un bolnav declarat sănătos), ceea ce</p>
+<p>justifică alegerea unor metrici care tratează corect clasele rare (secțiunea 3.7).</p>
+<h3>1.4 Întrebarea de cercetare</h3>
+<p>Ne-am propus să răspundem la o întrebare practică, potrivită pentru resurse limitate</p>
+<p>(un GPU gratuit pe Google Colab): ce strategie de antrenare (backbone înghețat vs.</p>
+<p>fine-tuning complet) și ce arhitectură (ResNet50 vs. MobileNetV2) dau cel mai bun</p>
+<p>macro-F1 și cea mai bună balanced accuracy pe ODIR-5K, în condiții de clase</p>
+<p>dezechilibrate? Pe parcurs a apărut o a doua întrebare, legată de date: cât de mult</p>
+<p>contează felul în care sunt construite etichetele (la nivel de pacient vs. la nivel</p>
+<p>de ochi)?</p>
+<h3>1.5 Ce aducem în plus față de literatură</h3>
+<p>După analiza lucrărilor din starea artei (secțiunea 2), am identificat trei lipsuri pe</p>
+<p>care proiectul nostru le acoperă:</p>
+<ul>
+<li><strong>Split pe pacient.</strong> În ODIR-5K fiecare pacient are doi ochi. Dacă cei doi ochi</li>
+</ul>
+<p>  ajung unul la antrenare și celălalt la test, modelul poate recunoaște pacientul în</p>
+<p>  loc de boală, iar rezultatele ies umflate (scurgere de date). Noi împărțim datele pe</p>
+<p>  pacient, nu pe imagine. Unele lucrări nu precizează clar dacă fac acest lucru.</p>
+<ul>
+<li><strong>Dublă etichetare.</strong> Comparăm eticheta oficială ODIR (construită la nivel de</li>
+</ul>
+<p>  pacient) cu una reconstruită de noi la nivel de ochi, și arătăm cu cifre că prima</p>
+<p>  introduce zgomot pentru un model care vede o singură imagine.</p>
+<ul>
+<li><strong>Protocol comun și reproductibil.</strong> Toate combinațiile sunt testate la fel: aceeași</li>
+</ul>
+<p>  împărțire, aceleași metrici, trei rulări cu seed-uri diferite și deviație raportată.</p>
+<p>  Astfel evităm concluziile trase dintr-o singură rulare, care pot fi întâmplătoare.</p>
+<hr>
+<h2>2. Starea artei — SOTA</h2>
+<h2>1. Întrebarea și criteriile de selecție</h2>
+<p><strong>Întrebarea de cercetare.</strong> Pe ODIR-5K, cu clase dezechilibrate și calcul limitat</p>
+<p>(Colab gratuit), ce <strong>strategie de antrenare</strong> (backbone înghețat vs. fine-tuning</p>
+<p>complet) și ce <strong>arhitectură</strong> (ResNet50 vs. MobileNetV2) dau</p>
+<p>cel mai bun macro-F1 și cea mai bună balanced accuracy pentru clasificarea</p>
+<p>multi-label a imaginilor de fund de ochi în 8 categorii (N, D, G, C, A, H, M, O)?</p>
+<p><strong>Criterii de includere.</strong> Lucrarea (a) folosește ODIR-5K / imagini de fund de ochi</p>
+<p>cu mai multe boli, ori este referință pentru transfer learning în imagistica</p>
+<p>medicală; (b) raportează cel puțin F1 sau AUC; (c) descrie metoda suficient pentru</p>
+<p>comparație; (d) tratează arhitecturi, strategii de antrenare sau dezechilibrul de</p>
+<p>clase. <strong>Excludere:</strong> doar OCT, fără metrici, protocol nedescris. <strong>Perioada:</strong></p>
+<p>2019–2026.</p>
+<p><strong>Căutare.</strong> Expresii pe ODIR-5K (transfer learning, dezechilibru de clase,</p>
+<p>fine-tuning vs. from scratch) și pe transfer learning medical. Sursele reținute</p>
+<p>sunt listate la Referințe; cele patru lucrări arXiv au fost citite în original.</p>
+<h2>2. Lucrările selectate și comparația</h2>
+<h3>2.1 Benchmark-ul de referință al setului — Li et al. (2021)</h3>
+<p>Lucrarea care a lansat setul (numit oficial <strong>OIA-ODIR</strong>): 10.000 imagini de la</p>
+<p>5.000 de pacienți, 8 clase, împărțite 3.500 / 500 / 1.000 pacienți (train / off-site</p>
+<p>/ on-site). Intrarea rețelei sunt <strong>ambele imagini</strong> ale pacientului, fuzionate</p>
+<p>(sum / product / concat), urmate de 8 clasificatori binari. Evaluează 9 rețele</p>
+<p>preantrenate pe ImageNet.</p>
+<p><strong>Rezultat:</strong> cel mai bun scor final (media kappa/F1/AUC) <strong>0,7516</strong> cu Inception-v4</p>
+<p>(fuziune product). Observație cheie: <strong>adâncimea mai mare nu ajută</strong> singură;</p>
+<p>contează fuziunea trăsăturilor. ResNet-50 iese mai slab (~0,65–0,67).</p>
+<p><strong>Relevanță/limite:</strong> referința setului; arhitecturi mai vechi, date doar din China;</p>
+<p>etichetă la nivel de pacient; clasele puternic dezechilibrate (H &lt; 1/10 din N).</p>
+<h3>2.2 Tratarea dezechilibrului cu atenție + resampling — Bhati et al. (2022), DKCNet</h3>
+<p>Propune <strong>DKCNet</strong> (bloc de atenție cu convoluții dilatate + squeeze-excitation)</p>
+<p>peste un backbone (cel mai bun: Inception-ResNet). Tratează ochii <strong>individual</strong> și</p>
+<p>derivă eticheta fiecărui ochi din <strong>diagnostic keywords</strong> — aceeași idee pe care o</p>
+<p>folosim și noi pentru <code>y_eye</code>. Rezolvă dezechilibrul prin oversampling / undersampling.</p>
+<p><strong>Rezultat (cu oversampling):</strong> <strong>AUC 96,08; F1 94,28; kappa 0,81</strong> (InceptionResnet +</p>
+<p>DKC). Oversampling &gt; undersampling &gt; fără resampling.</p>
+<p><strong>Limite:</strong> split 80/20 la nivel de imagine (nu pe pacient) — risc de scurgere;</p>
+<p>cifrele mari trebuie citite în acest context.</p>
+<h3>2.3 Arhitectură + explicabilitate — Karthikayan et al. (2024)</h3>
+<p>Compară ResNet <strong>normal vs. dilatat</strong> (ResNet-18…152) pe subsetul public ODIR</p>
+<p>(7.000 imagini / 3.500 pacienți; „test ascuns ca parte a competiției”), cu LIME,</p>
+<p>RISE, Grad-CAM.</p>
+<p><strong>Rezultat:</strong> acuratețe 0,62–0,79; <strong>F1 mediu 0,54–0,71</strong>; dilatarea ajută mai ales</p>
+<p>modelele adânci (ResNet-152: F1 0,58 → 0,70). Recall foarte mic pe „Altele” (~0,2).</p>
+<p><strong>Relevanță:</strong> folosește <strong>exact subsetul public</strong> pe care îl folosim și noi;</p>
+<p>confirmă că recunoașterea clasei „Altele” e grea. <strong>Limite:</strong> rulări unice, fără</p>
+<p>varianță; multiclass + softmax (nu multi-label cu sigmoid).</p>
+<h3>2.4 Când ajută transferul — Raghu et al. (2019), Transfusion (NeurIPS)</h3>
+<p>Studiu de referință despre transfer learning medical, pe retină (DR referabilă) și</p>
+<p>CheXpert. Compară ResNet50 / Inception-v3 vs. CNN mici, de la zero vs. preantrenat.</p>
+<p><strong>Rezultat:</strong> pe retină, transferul aduce câștig mic cu date multe (ResNet50</p>
+<p>96,4 → 96,7 AUC); cu puține date (5.000) câștigul e mai mare (92,2 → 94,6).</p>
+<p>Modelele mici ating performanță comparabilă. Split-ul se face <strong>pe pacient</strong></p>
+<p>(„to ensure no accidental similarity”).</p>
+<p><strong>Relevanță:</strong> (1) justifică ipoteza noastră că fine-tuning-ul ajută mai ales cu</p>
+<p>date puține; (2) <strong>validează alegerea noastră de split pe pacient</strong> ca standard</p>
+<p>medical.</p>
+<h3>2.5 Dezechilibru + bias de date — Chłopowiec et al. (2023), Diagnostics</h3>
+<p>Fuzionează <strong>22 de seturi publice</strong> într-unul singur (86.415 N, 3.787 GL, 632 AMD,</p>
+<p>34.379 DR), păstrând <strong>doar 4 clase</strong> (DR, AMD, Glaucom, Normal). Exclude intenționat</p>
+<p>cataracta (argumentează că nu e boală retiniană), miopia și hipertensiunea (fără</p>
+<p>utilitate de screening). Backbone-uri: <strong>ConvNeXt-Tiny, RegNetY, ResNet50</strong>; tratarea</p>
+<p>dezechilibrului prin pierdere ponderată + învățare în două etape, comparată cu</p>
+<p>oversampling (ROS) și undersampling (RUS), cu 10-fold cross-validation.</p>
+<p><strong>Rezultat (ConvNeXt-Tiny):</strong> acuratețe generală <strong>80,46 ± 1,48</strong>; AUC mediu</p>
+<p><strong>95,10 ± 0,36</strong>; F1 <strong>80,93</strong>. <strong>ROS (oversampling) &gt; two-stage &gt; RUS</strong> — confirmă</p>
+<p>ipoteza că oversampling-ul ajută. ResNet50 e foarte aproape de ConvNeXt (AUC 95,09).</p>
+<p><strong>Relevanță:</strong> cel mai apropiat de alegerile noastre (ResNet50, pierdere ponderată,</p>
+<p>rulări multiple cu deviație). <strong>Limite:</strong> fără clasa „Altele”, fără cataractă/miopie/</p>
+<p>hipertensiune (deci nu cele 8 clase ODIR), nevalidat clinic.</p>
+<h3>2.6 Direcție viitoare — RETFound (Zhou et al., Nature 2023)</h3>
+<p>Model fundație antrenat <strong>self-supervised</strong> (masked autoencoder) pe ~1,6M imagini</p>
+<p>retiniene (904k CFP + 736k OCT), apoi adaptat pe sarcini cu etichete.</p>
+<p><strong>Rezultat (diabetic retinopathy, AUROC):</strong> 0,943 (APTOS), 0,822 (IDRID), 0,884</p>
+<p>(MESSIDOR-2); întrece transferul clasic din ImageNet, mai ales cu <strong>puține etichete</strong>.</p>
+<p>Detaliu relevant pentru noi: <strong>fine-tuning-ul a rulat pe o singură NVIDIA Tesla T4</strong></p>
+<p>(exact GPU-ul din Colab gratuit), ~70 min / 1.000 imagini — deci adaptarea e fezabilă</p>
+<p>pe resurse modeste. Nu îl antrenăm (preantrenarea cere 8×A100, 2 săptămâni); îl</p>
+<p>menționăm ca direcție.</p>
+<h3>Tabel comparativ</h3>
+<table>
+<tr><th>Lucrare</th><th>Date / protocol</th><th>Metodă</th><th>Rezultat (sursă)</th><th>Limite</th></tr>
+<tr><td>Li et al. 2021</td><td>OIA-ODIR 10k/5k, split pe pacient 3500/500/1000</td><td>9 CNN ImageNet, fuziune 2 ochi</td><td>Final 0,7516 (Inception-v4)</td><td>arhitecturi vechi; etichetă pe pacient</td></tr>
+<tr><td>Bhati et al. 2022</td><td>ODIR, 80/20 pe imagine, etichetă pe ochi</td><td>DKCNet (atenție+SE) + resampling</td><td>AUC 96,08; F1 94,28; κ 0,81</td><td>split nu e pe pacient</td></tr>
+<tr><td>Karthikayan 2024</td><td>subset public 7k/3,5k</td><td>ResNet normal vs dilatat + XAI</td><td>F1 0,54–0,71</td><td>rulări unice; multiclass</td></tr>
+<tr><td>Chłopowiec 2023</td><td>22 seturi fuzionate, 4 clase, 10-fold</td><td>ConvNeXt/RegNet/ResNet50, weighted + 2-stage</td><td>acc 80,46; AUC 95,10 (ConvNeXt)</td><td>fără clasa „Altele”, fără C/M/H</td></tr>
+<tr><td>Raghu et al. 2019</td><td>Retină (DR) + CheXpert, split pe pacient</td><td>ResNet50/Inc-v3 vs CNN mici</td><td>ResNet50 96,4→96,7 AUC</td><td>sarcină binară, nu multi-label</td></tr>
+<tr><td>RETFound 2023</td><td>1,6M imagini, self-supervised</td><td>model fundație (MAE)</td><td>DR AUROC 0,82–0,94</td><td>preantrenare costisitoare</td></tr>
+</table>
+<h2>3. Sinteza: ce lipsește și ce testăm</h2>
+<p>Din literatură reținem trei lucruri: (1) transferul din ImageNet ajută **mai mult cu</p>
+<p>date puține<strong> (Raghu); (2) dezechilibrul se tratează cel mai bine prin </strong>oversampling**</p>
+<p>sau pierdere ponderată (Bhati, Chłopowiec); (3) adâncimea singură nu ajută, contează</p>
+<p>structura (Li, Karthikayan). Trei goluri rămân:</p>
+<ul>
+<li><strong>Comparabilitate.</strong> Protocoalele diferă (split pe imagine vs. pe pacient, metrici</li>
+</ul>
+<p>  diferite), deci cifrele din articole nu stau în același clasament.</p>
+<ul>
+<li><strong>Comparație sistematică a strategiilor de antrenare</strong> pe ODIR-5K, sub **același</li>
+</ul>
+<p>  protocol<strong> și cu </strong>mai multe seed-uri** (lipsește în Karthikayan, care are rulări</p>
+<p>  unice).</p>
+<ul>
+<li><strong>Efectul etichetării.</strong> Eticheta oficială pe pacient introduce zgomot pentru un</li>
+</ul>
+<p>  model care vede o singură imagine; Bhati derivă etichete pe ochi, dar fără a</p>
+<p>  compara explicit cele două variante sub același protocol.</p>
+<p><strong>Ce testăm noi.</strong> Sub un protocol comun (split <strong>pe pacient</strong>, 3 seed-uri, pierdere</p>
+<p>ponderată), comparăm:</p>
+<ul>
+<li><strong>2 arhitecturi</strong>: ResNet50 vs. MobileNetV2;</li>
+<li><strong>2 strategii</strong>: backbone înghețat vs. fine-tuning complet;</li>
+<li><strong>2 etichetări</strong>: pe pacient (oficial) vs. pe ochi (derivată din diagnostic</li>
+</ul>
+<p>  keywords), pentru a cuantifica zgomotul de etichetare.</p>
+<p>Metrici: macro-F1, balanced accuracy, AUC, kappa și scorul final ODIR (media</p>
+<p>kappa/F1/AUC).</p>
+<h2>Referințe</h2>
+<p>1. Li, Li, Hu, Wang, Kang (2021). *A Benchmark of Ocular Disease Intelligent</p>
+<p>   Recognition: One Shot for Multi-disease Detection.* arXiv:2102.07978.</p>
+<p>2. Bhati, Gour, Khanna, Ojha (2022). *Discriminative Kernel Convolution Network for</p>
+<p>   Multi-Label Ophthalmic Disease Detection on Imbalanced Fundus Image Dataset.*</p>
+<p>   arXiv:2207.07918 (Computers in Biology and Medicine, 2023).</p>
+<p>3. Karthikayan, Varshan, Kattamuri, Jayaraman (2024). *Explainable AI: Comparative</p>
+<p>   Analysis of Normal and Dilated ResNet Models for Fundus Disease Classification.*</p>
+<p>   arXiv:2407.05440.</p>
+<p>4. Chłopowiec, Karanowski, Skrzypczak, Grzesiuk, Chłopowiec, Tabakov (2023).</p>
+<p>   *Counteracting Data Bias and Class Imbalance — Towards a Useful and Reliable Retinal</p>
+<p>   Disease Recognition System.* Diagnostics 13(11):1904. MDPI.</p>
+<p>5. Raghu, Zhang, Kleinberg, Bengio (2019). *Transfusion: Understanding Transfer</p>
+<p>   Learning for Medical Imaging.* NeurIPS 2019. arXiv:1902.07208.</p>
+<p>6. Zhou, Chia, Wagner et al. (2023). *A foundation model for generalizable disease</p>
+<p>   detection from retinal images (RETFound).* Nature 622:156–163.</p>
+<p>   doi:10.1038/s41586-023-06555-x.</p>
+<hr>
+<h2>3. Metodologie</h2>
+<h3>3.1 Datele</h3>
+<p>Am folosit setul ODIR-5K în varianta publică de pe Kaggle</p>
+<p>(<code>andrewmvd/ocular-disease-recognition-odir5k</code>), din care am luat folderul</p>
+<p><code>preprocessed_images</code> (imaginile deja redimensionate) și fișierul <code>full_df.csv</code> (un</p>
+<p>rând per imagine, cu ID-ul pacientului, numele fișierului, vârsta, sexul, cele 8</p>
+<p>etichete 0/1 la nivel de pacient și textul de diagnostic pentru fiecare ochi).</p>
+<p>Setul oficial ODIR conține 10.000 de imagini de la 5.000 de pacienți, însă etichetele</p>
+<p>pentru partea de test a competiției nu sunt publice (au rămas pe serverul concursului,</p>
+<p>acum închis). De aceea lucrăm, ca și alte studii recente, doar cu partea publică. După</p>
+<p>ce am păstrat doar imaginile care există efectiv pe disc, am rămas cu **6392 de imagini</p>
+<p>de la 3358 de pacienți**: 3034 de pacienți au ambele imagini (ochi stâng + drept), iar</p>
+<p>324 au doar una validă (câteva imagini lipsesc din folder). De aceea numărul de imagini</p>
+<p>nu este exact dublul numărului de pacienți.</p>
+<p>Toate imaginile sunt redimensionate la <strong>224×224 pixeli</strong>, dimensiunea pe care o cer la</p>
+<p>intrare ResNet50 și MobileNetV2, și normalizate cu mediile și deviațiile standard ale</p>
+<p>setului ImageNet. Normalizarea cu aceste valori este necesară pentru că modelele pe</p>
+<p>care le folosim au fost preantrenate pe ImageNet; ca să putem folosi ce au învățat deja,</p>
+<p>le dăm imaginile în același format statistic.</p>
+<h3>3.2 Cele două etichetări: pe pacient vs. pe ochi (contribuția principală)</h3>
+<p><strong>Problema din date.</strong> În ODIR-5K, etichetele oficiale (coloanele N, D, G, C, A, H,</p>
+<p>M, O din <code>full_df.csv</code>) sunt date <strong>la nivel de pacient</strong>: ele descriu starea</p>
+<p>pacientului, combinând informația din ambii ochi. Dar fiecare rând are și o singură</p>
+<p>imagine (un ochi) în coloana <code>filename</code>. Apare astfel o nepotrivire: imaginea arată</p>
+<p>un singur ochi, iar eticheta descrie pacientul întreg.</p>
+<p>Concret, în primul rând din dataset, pacientul 0 are cataractă la ochiul stâng și</p>
+<p>ochiul drept normal; imaginea din rând este <code>0_right.jpg</code> (ochiul drept, sănătos),</p>
+<p>dar eticheta de pacient poate purta și bolile ochiului stâng. Pentru un model care</p>
+<p>primește o singură imagine, asta înseamnă semnal greșit: i se arată un ochi sănătos</p>
+<p>cu o etichetă de boală. Numim acest fenomen <strong>zgomot de etichetare</strong>.</p>
+<p><strong>Soluția propusă.</strong> Reconstruim o a doua etichetare, <strong>la nivel de ochi</strong>. Pentru</p>
+<p>fiecare imagine identificăm ochiul (stânga/dreapta, din numele fișierului) și luăm</p>
+<p>diagnosticul <strong>acelui</strong> ochi din textul medicului (<code>Left-Diagnostic Keywords</code>,</p>
+<p>respectiv <code>Right-Diagnostic Keywords</code>). Transformăm textul liber în cele 8 clase</p>
+<p>printr-un set de reguli de mapare pe cuvinte-cheie:</p>
+<table>
+<tr><th>Clasă</th><th>Cuvinte-cheie din diagnostic</th></tr>
+<tr><td>D (Diabet)</td><td>orice <code>retinopathy</code> diabetică, <code>diabetic</code>, <code>laser</code>, <code>photocoagulation</code></td></tr>
+<tr><td>G (Glaucom)</td><td><code>glaucoma</code>, <code>suspected glaucoma</code></td></tr>
+<tr><td>C (Cataractă)</td><td><code>cataract</code></td></tr>
+<tr><td>A (AMD)</td><td><code>age-related macular degeneration</code> (dry/wet)</td></tr>
+<tr><td>H (Hipertensiune)</td><td><code>hypertensive retinopathy</code></td></tr>
+<tr><td>M (Miopie)</td><td><code>pathological myopia</code>, <code>myopia</code>, <code>myopic</code></td></tr>
+<tr><td>N (Normal)</td><td><code>normal fundus</code></td></tr>
+<tr><td>O (Altele)</td><td>drusen, epiretinal membrane, vein occlusion, lens dust etc.</td></tr>
+</table>
+<p>Astfel, în etichetarea pe ochi, imaginea și eticheta descriu <strong>același ochi</strong>, fără</p>
+<p>zgomotul din eticheta pe pacient. Ideea de a deriva etichete pe ochi din diagnostic</p>
+<p>apare și la Bhati et al. (2022), ceea ce susține alegerea noastră.</p>
+<p><strong>Cât de mult diferă cele două etichetări.</strong> Figura <code>class_balance.png</code> arată</p>
+<p>distribuția claselor sub fiecare etichetare. Diferențele cuantifică direct zgomotul:</p>
+<p>la etichetarea pe ochi apar mai multe imagini „Normal” (ochii sănătoși nu mai</p>
+<p>moștenesc boala celuilalt ochi) și mai puține la bolile care erau „împrumutate”.</p>
+<table>
+<tr><th>Clasă</th><th>Pe pacient</th><th>Pe ochi</th></tr>
+<tr><td>Normal</td><td>2101</td><td>2874</td></tr>
+<tr><td>Diabet</td><td>2123</td><td>1671</td></tr>
+<tr><td>Glaucom</td><td>397</td><td>313</td></tr>
+<tr><td>Cataractă</td><td>402</td><td>301</td></tr>
+<tr><td>AMD</td><td>319</td><td>279</td></tr>
+<tr><td>Hipertensiune</td><td>203</td><td>192</td></tr>
+<tr><td>Miopie</td><td>306</td><td>256</td></tr>
+<tr><td>Altele</td><td>1588</td><td>916</td></tr>
+</table>
+<p>Se observă efectul zgomotului: „Normal” crește de la 2101 la 2874 imagini (cu ~770 mai</p>
+<p>mulți ochi sănătoși recunoscuți ca atare), iar „Diabet” și „Altele” scad vizibil (ex.</p>
+<p>Altele 1588 → 916). Cu alte cuvinte, eticheta pe pacient atribuia boli unor ochi care,</p>
+<p>luați individual, sunt normali. Datasetul rămâne puternic dezechilibrat sub ambele</p>
+<p>etichetări (Normal/Diabet ~2000 vs. Hipertensiune ~200), ceea ce motivează folosirea</p>
+<p>unei pierderi ponderate (secțiunea 3.5).</p>
+<h3>3.3 Împărțirea pe pacient (anti-scurgere)</h3>
+<p>Datele se împart în trei seturi: <strong>antrenare (70%)</strong>, unde modelul învață,</p>
+<p><strong>validare (15%)</strong>, pe care verificăm comportamentul în timpul antrenării, și</p>
+<p><strong>test (15%)</strong>, pe care modelul nu îl vede niciodată în timpul antrenării și pe care</p>
+<p>măsurăm performanța finală.</p>
+<p>Împărțirea se face pe <strong>pacient</strong>, nu pe imagine. Luăm lista de pacienți unici, o</p>
+<p>amestecăm reproductibil (cu un seed fix, ca rezultatul să poată fi refăcut identic) și</p>
+<p>o tăiem în cele trei proporții. Toate imaginile unui pacient (ambii ochi) ajung astfel</p>
+<p>în același set. Motivul este evitarea <strong>scurgerii de date</strong>: cei doi ochi ai aceleiași</p>
+<p>persoane seamănă mult (aceeași persoană, aceeași cameră, adesea aceleași boli), așa că</p>
+<p>dacă un ochi ar fi la antrenare și celălalt la test, modelul ar putea recunoaște</p>
+<p>pacientul în loc să învețe boala, iar scorurile de test ar fi artificial de mari.</p>
+<p>Pentru siguranță, codul verifică explicit (printr-o aserțiune) că niciun pacient nu</p>
+<p>apare simultan în două seturi.</p>
+<h3>3.4 Modele și strategii de antrenare</h3>
+<p>Am comparat două arhitecturi preantrenate pe ImageNet: <strong>ResNet50</strong> (model mare, cu</p>
+<p>circa 25 de milioane de parametri) și <strong>MobileNetV2</strong> (model mult mai mic și mai rapid,</p>
+<p>circa 3 milioane de parametri, gândit pentru dispozitive cu resurse limitate). Pentru</p>
+<p>ambele am înlocuit ultimul strat de clasificare (antrenat inițial să recunoască 1000 de</p>
+<p>obiecte din ImageNet) cu un strat nou, cu 8 ieșiri, câte una pentru fiecare boală.</p>
+<p>Pentru fiecare arhitectură am testat două strategii de antrenare:</p>
+<ul>
+<li><strong>Backbone înghețat (frozen):</strong> blocăm toate straturile preantrenate și antrenăm doar</li>
+</ul>
+<p>  stratul nou de 8 ieșiri. Este rapid și stabil, dar modelul nu se adaptează la</p>
+<p>  particularitățile imaginilor de fund de ochi.</p>
+<ul>
+<li><strong>Fine-tuning complet:</strong> pornim de la greutățile ImageNet și lăsăm toată rețeaua să se</li>
+</ul>
+<p>  ajusteze pe imaginile noastre. Costă mai mult timp de calcul, dar permite o adaptare</p>
+<p>  mai bună la domeniul medical.</p>
+<h3>3.5 Tratarea dezechilibrului de clase</h3>
+<p>Setul este puternic dezechilibrat (clasele frecvente au ~2000 de imagini, cele rare</p>
+<p>~200). Fără nicio măsură, un model poate obține scoruri bune pur și simplu ignorând</p>
+<p>clasele rare — ceea ce este inacceptabil într-un context medical, unde tocmai cazurile</p>
+<p>rare contează. Pentru a contracara, folosim funcția de pierdere <code>BCEWithLogitsLoss</code></p>
+<p>(potrivită pentru clasificare multi-label, unde fiecare clasă este judecată independent</p>
+<p>printr-o funcție sigmoid, nu softmax), cu o <strong>pondere per clasă</strong> egală cu raportul</p>
+<p>dintre numărul de exemple negative și cel de exemple pozitive din setul de antrenare.</p>
+<p>Astfel, greșelile pe clasele rare „costă” mai mult, iar modelul este stimulat să nu le</p>
+<p>ignore.</p>
+<h3>3.6 Protocol experimental</h3>
+<p>Am testat toate combinațiile de factori studiați: 2 etichetări (pe pacient, pe ochi) ×</p>
+<p>2 arhitecturi (ResNet50, MobileNetV2) × 2 strategii (frozen, fine-tuning) = 8</p>
+<p>configurații. Fiecare configurație a fost antrenată de 3 ori, cu seed-uri diferite</p>
+<p>(42, 1, 2), rezultând 24 de antrenări în total. Raportăm media și deviația standard pe</p>
+<p>cele 3 rulări, pentru a arăta că rezultatele sunt stabile și nu întâmplătoare.</p>
+<p>Setările de antrenare au fost aceleași pentru toate configurațiile: optimizator Adam,</p>
+<p>rată de învățare 1e-4, weight decay 1e-4, dimensiunea batch-ului 32, 15 epoci. La</p>
+<p>intrarea în antrenare aplicăm augmentări ușoare pe setul de antrenare (oglindire</p>
+<p>orizontală și o mică rotație), pentru ca modelul să nu memoreze imaginile exact.</p>
+<p>Predicția fiind multi-label, aplicăm o funcție sigmoid pe fiecare dintre cele 8 ieșiri</p>
+<p>și considerăm boala prezentă dacă probabilitatea depășește pragul de 0,5.</p>
+<h3>3.7 Metrici de evaluare</h3>
+<p>Pe clase dezechilibrate, acuratețea simplă înșală: un model care prezice mereu „fără</p>
+<p>boala rară” poate avea acuratețe mare, fiind în același timp inutil (nu depistează</p>
+<p>cazurile rare). De aceea <strong>nu folosim acuratețea simplă</strong> ca metrică principală, ci un</p>
+<p>set de metrici care tratează corect toate clasele:</p>
+<ul>
+<li><strong>macro-F1</strong> — media F1-score-ului pe cele 8 clase, tratate egal (metrica noastră</li>
+</ul>
+<p>  principală). F1 este media armonică dintre precizie (din câte cazuri prezise ca</p>
+<p>  pozitive, câte sunt corecte) și recall (din câte cazuri pozitive reale, câte sunt</p>
+<p>  prinse); e mare doar când ambele sunt mari.</p>
+<ul>
+<li><strong>balanced accuracy</strong> — acuratețe corectată pentru dezechilibru, mediată pe clase.</li>
+<li><strong>AUC</strong> — aria sub curba ROC, măsoară cât de bine separă modelul bolnav de sănătos</li>
+</ul>
+<p>  pentru fiecare boală (0,5 = la întâmplare, 1 = perfect).</p>
+<ul>
+<li><strong>kappa</strong> (Cohen) — gradul de acord cu etichetele reale, corectat pentru acordul</li>
+</ul>
+<p>  obținut din întâmplare.</p>
+<ul>
+<li><strong>scorul final ODIR</strong> — media celor trei (kappa, F1, AUC), scorul oficial al</li>
+</ul>
+<p>  competiției ODIR, pe care îl raportăm pentru comparabilitate cu literatura.</p>
+<p>Toate metricile per clasă sunt mediate pe cele 8 clase, iar apoi mediate pe cele 3</p>
+<p>seed-uri.</p>
+<hr>
+<h2>4. Rezultate</h2>
+<p>Prezentăm întâi tabelul cu toate cele 8 configurații (secțiunea 4.1), apoi comentăm pe</p>
+<p>rând cei trei factori studiați — strategia, arhitectura și tipul de etichetare — și</p>
+<p>analiza erorilor (4.2), și în final figurile de suport (4.3). Figurile detaliate (curbe</p>
+<p>ROC, matrice de confuzie, Grad-CAM) sunt generate pentru configurația cu cel mai bun</p>
+<p>scor ODIR din tabel, și anume ResNet50 cu fine-tuning pe etichetare pe ochi.</p>
+<h3>4.1 Tabel comparativ (medie ± deviație pe seed-uri)</h3>
+<p>Fiecare valoare este media pe 3 seed-uri (42, 1, 2) ± deviația standard, calculată pe</p>
+<p>setul de test (împărțire pe pacient). Valorile îngroșate marchează cea mai bună</p>
+<p>configurație.</p>
+<table>
+<tr><th>Etichetare</th><th>Arhitectură</th><th>Strategie</th><th>macro-F1</th><th>Balanced acc</th><th>AUC</th><th>Kappa</th><th>Scor ODIR</th></tr>
+<tr><td>pe pacient</td><td>ResNet50</td><td>frozen</td><td>0,377 ± 0,005</td><td>0,711 ± 0,010</td><td>0,767 ± 0,007</td><td>0,233 ± 0,006</td><td>0,459 ± 0,004</td></tr>
+<tr><td>pe pacient</td><td>ResNet50</td><td>finetune</td><td>0,518 ± 0,014</td><td>0,721 ± 0,019</td><td>0,796 ± 0,014</td><td>0,416 ± 0,015</td><td>0,577 ± 0,013</td></tr>
+<tr><td>pe pacient</td><td>MobileNetV2</td><td>frozen</td><td>0,387 ± 0,017</td><td>0,718 ± 0,014</td><td>0,775 ± 0,012</td><td>0,248 ± 0,019</td><td>0,470 ± 0,016</td></tr>
+<tr><td>pe pacient</td><td>MobileNetV2</td><td>finetune</td><td>0,502 ± 0,009</td><td>0,726 ± 0,004</td><td>0,792 ± 0,006</td><td>0,393 ± 0,011</td><td>0,562 ± 0,007</td></tr>
+<tr><td>pe ochi</td><td>ResNet50</td><td>frozen</td><td>0,379 ± 0,004</td><td>0,741 ± 0,007</td><td>0,800 ± 0,006</td><td>0,255 ± 0,001</td><td>0,478 ± 0,001</td></tr>
+<tr><td>pe ochi</td><td>ResNet50</td><td>finetune</td><td>0,596 ± 0,004</td><td>0,778 ± 0,003</td><td>0,862 ± 0,009</td><td>0,522 ± 0,006</td><td>0,660 ± 0,006</td></tr>
+<tr><td>pe ochi</td><td>MobileNetV2</td><td>frozen</td><td>0,400 ± 0,012</td><td>0,753 ± 0,011</td><td>0,811 ± 0,009</td><td>0,281 ± 0,016</td><td>0,497 ± 0,012</td></tr>
+<tr><td>pe ochi</td><td>MobileNetV2</td><td>finetune</td><td>0,568 ± 0,013</td><td>0,774 ± 0,010</td><td>0,849 ± 0,010</td><td>0,487 ± 0,014</td><td>0,635 ± 0,012</td></tr>
+</table>
+<h3>4.2 Observații</h3>
+<p><strong>Strategia de antrenare (frozen vs. fine-tuning).</strong> Fine-tuning-ul complet depășește</p>
+<p>clar backbone-ul înghețat, la ambele arhitecturi. Pe etichetarea pe pacient, macro-F1</p>
+<p>crește de la 0,38 la 0,51 (ResNet50) și de la 0,39 la 0,50 (MobileNetV2), iar kappa</p>
+<p>aproape se dublează (0,23 → 0,42). Scorul ODIR urcă cu ~0,10. Rezultatul confirmă</p>
+<p>ipoteza din SOTA: cu date puține, adaptarea tuturor straturilor din greutăți ImageNet</p>
+<p>ajută mai mult decât antrenarea doar a ultimului strat.</p>
+<p><strong>Arhitectura (ResNet50 vs. MobileNetV2).</strong> Cele două sunt foarte apropiate. La</p>
+<p>fine-tuning, ResNet50 e ușor mai bun (scor ODIR 0,577 vs. 0,562), dar diferența e în</p>
+<p>limita deviațiilor. Observația e relevantă practic: MobileNetV2 are de câteva ori mai</p>
+<p>puțini parametri, deci oferă aproape aceeași performanță la un cost de calcul mult mai</p>
+<p>mic — important pentru contextul „Colab gratuit”. Se aliniază cu concluzia din</p>
+<p>Raghu et al. (modelele mici ating performanță comparabilă).</p>
+<p><strong>Balanced accuracy.</strong> Rămâne în jur de 0,71–0,73 în toate configurațiile, puțin</p>
+<p>sensibilă la strategie. Spre deosebire de macro-F1 și kappa (care cresc la fine-tuning),</p>
+<p>balanced accuracy nu discriminează la fel de bine între configurații aici.</p>
+<p><strong>Etichetare pe ochi vs. pe pacient (rezultatul principal).</strong> Etichetarea pe ochi</p>
+<p>depășește clar eticheta oficială pe pacient, la <strong>ambele</strong> arhitecturi și la ambele</p>
+<p>strategii. La ResNet50 cu fine-tuning, trecerea de la pacient la ochi crește macro-F1</p>
+<p>de la 0,518 la 0,596, AUC de la 0,796 la 0,862, kappa de la 0,416 la 0,522, iar scorul</p>
+<p>ODIR de la 0,577 la 0,660 (+0,08). Aceeași tendință apare la MobileNetV2 cu fine-tuning</p>
+<p>(scor ODIR 0,562 → 0,635) și chiar la backbone înghețat (ex. AUC 0,767 → 0,800 la</p>
+<p>ResNet50). Rezultatul confirmă, cu cifre și pe 3 seed-uri, ipoteza noastră: eticheta</p>
+<p>oficială pe pacient introduce zgomot pentru un model care vede o singură imagine, iar</p>
+<p>etichetarea pe ochi, mai curată, este mai ușor de învățat. Câștigul de ~0,06–0,08 la</p>
+<p>scorul ODIR este mai mare decât diferența dintre cele două arhitecturi, deci felul în</p>
+<p>care sunt construite etichetele contează mai mult decât alegerea modelului.</p>
+<p><strong>Analiza erorilor.</strong> Curbele ROC (figura <code>roc_curves.png</code>, pentru cea mai bună</p>
+<p>configurație) arată o ierarhie clară a claselor: bolile cu semne vizuale evidente sunt</p>
+<p>detectate foarte bine — Miopie (AUC 0,99), Cataractă (0,98), AMD (0,93) — urmate de</p>
+<p>Glaucom (0,85), Normal și Diabet (0,79 fiecare), în timp ce clasele rare și difuze au</p>
+<p>cele mai mici valori: Altele (0,71) și Hipertensiune (0,70). Matricele de confuzie</p>
+<p>(figura <code>confusion_per_class.png</code>) confirmă problema pe clasele rare: la Hipertensiune</p>
+<p>modelul a detectat corect doar 1 din 27 de cazuri pozitive (recall foarte mic), iar la</p>
+<p>Altele 35 din 104. În schimb, la Cataractă (37 din 45) și Miopie (34 din 39) recall-ul</p>
+<p>este ridicat. Tendința este în linie cu literatura (Karthikayan raportează recall ~0,2</p>
+<p>pe „Altele”). Harta Grad-CAM (figura <code>gradcam_example.png</code>) arată că modelul se</p>
+<p>concentrează pe regiuni relevante medical — discul optic și vasele — ceea ce sugerează</p>
+<p>că decizia nu se bazează pe artefacte de imagine.</p>
+<h3>4.3 Figuri</h3><div class="figbox"><strong>[ INSEREAZĂ FIGURA: class_balance.png ]</strong><br><em>Figura 1. Distribuția claselor: pe pacient vs. pe ochi.</em></div><div class="figbox"><strong>[ INSEREAZĂ FIGURA: roc_curves.png ]</strong><br><em>Figura 2. Curbe ROC per clasă (ResNet50, fine-tune, pe ochi).</em></div><div class="figbox"><strong>[ INSEREAZĂ FIGURA: confusion_per_class.png ]</strong><br><em>Figura 3. Matrice de confuzie per clasă.</em></div><div class="figbox"><strong>[ INSEREAZĂ FIGURA: gradcam_example.png ]</strong><br><em>Figura 4. Grad-CAM: regiunile pe care se bazează modelul.</em></div>
+<ul>
+<li><code>class_balance.png</code> — distribuția claselor (pe pacient vs. pe ochi)</li>
+<li><code>roc_curves.png</code> — curbe ROC per clasă</li>
+<li><code>confusion_per_class.png</code> — matrice de confuzie per clasă</li>
+<li><code>gradcam_example.png</code> — Grad-CAM: regiunile pe care se bazează modelul</li>
+</ul>
+<hr>
+<h2>5. Concluzii</h2>
+<p><strong>Răspunsul la întrebarea de cercetare.</strong> Cea mai bună combinație este ResNet50 cu</p>
+<p>fine-tuning complet (scor ODIR 0,577 pe pacient; <strong>0,660 pe ochi</strong>, macro-F1 0,596).</p>
+<p>Două concluzii: (1) strategia contează mai mult decât arhitectura — fine-tuning-ul bate</p>
+<p>net backbone-ul înghețat, iar ResNet50 și MobileNetV2 sunt aproape echivalente; (2) cel</p>
+<p>mai mare câștig vine din <strong>etichetarea pe ochi</strong>, care ridică scorul ODIR cu ~0,08 față</p>
+<p>de eticheta oficială pe pacient.</p>
+<p><strong>Ce confirmă ipotezele din SOTA.</strong> (1) Transferul ajută, mai ales adaptarea completă —</p>
+<p>în acord cu Raghu et al. (2) Modelele mici sunt competitive — MobileNetV2 ≈ ResNet50.</p>
+<p>(3) Dezechilibrul rămâne problema grea: clasele rare au recall slab chiar și cu pierdere</p>
+<p>ponderată, în acord cu Li et al. și Karthikayan.</p>
+<p><strong>Contribuția proprie.</strong> Am aplicat un protocol comun (split pe pacient, 3 seed-uri cu</p>
+<p>deviație raportată) și am comparat două etichetări. Rezultatele arată, pe toate cele</p>
+<p>patru combinații arhitectură × strategie, că etichetarea pe ochi, reconstruită din</p>
+<p>diagnosticul fiecărui ochi, este mai curată și mai ușor de învățat decât eticheta</p>
+<p>oficială pe pacient.</p>
+<p><strong>Limite.</strong> Lucrăm cu subsetul public (~6400 imagini), mic și puternic dezechilibrat;</p>
+<p>etichetarea pe ochi este reconstruită din text și poate conține erori acolo unde</p>
+<p>diagnosticul e ambiguu; cele 15 epoci fără early stopping duc la un oarecare</p>
+<p>overfitting la fine-tuning (loss de antrenare foarte mic, dar AUC de test moderat);</p>
+<p>nu am făcut validare clinică; iar sistemul nu este un triaj propriu-zis, pentru că nu</p>
+<p>estimează severitatea.</p>
+<p><strong>Direcții viitoare.</strong> Compararea oversampling vs. pierdere ponderată (Bhati și</p>
+<p>Chłopowiec arată că oversampling-ul ajută); early stopping și regularizare împotriva</p>
+<p>overfitting-ului; folosirea unui model fundație precum RETFound (fezabil de fine-tunat</p>
+<p>chiar pe un GPU T4); și adăugarea unui scor de severitate pentru un triaj real.</p>
+<hr>
+<h2>6. Reproductibilitate</h2>
+<p>Codul complet este disponibil pe GitHub: <code>https://github.com/ywllya/odir-multilabel</code>.</p>
+<p>Repository-ul conține notebook-ul Colab (<code>notebooks/colab_run.ipynb</code>), lista de</p>
+<p>dependențe (<code>requirements.txt</code>) și documentația (<code>docs/</code>). Pentru a reproduce</p>
+<p>rezultatele: se deschide notebook-ul în Google Colab (runtime GPU T4), se adaugă un</p>
+<p>token Kaggle, apoi se rulează celulele în ordine. Datasetul se descarcă automat de pe</p>
+<p>Kaggle; nu este inclus în repository (vezi <code>.gitignore</code>). Toate rulările folosesc</p>
+<p>seed-uri fixe (42, 1, 2), astfel încât rezultatele să poată fi refăcute identic.</p>
+</body></html>
