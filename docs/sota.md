@@ -9,7 +9,7 @@
 
 **Întrebarea de cercetare.** Pe ODIR-5K, cu clase dezechilibrate și calcul limitat
 (Colab gratuit), ce **strategie de antrenare** (backbone înghețat vs. fine-tuning
-complet, opțional de la zero) și ce **arhitectură** (ResNet50 vs. MobileNetV2) dau
+complet) și ce **arhitectură** (ResNet50 vs. MobileNetV2) dau
 cel mai bun macro-F1 și cea mai bună balanced accuracy pentru clasificarea
 multi-label a imaginilor de fund de ochi în 8 categorii (N, D, G, C, A, H, M, O)?
 
@@ -123,7 +123,7 @@ structura (Li, Karthikayan). Trei goluri rămân:
 **Ce testăm noi.** Sub un protocol comun (split **pe pacient**, 3 seed-uri, pierdere
 ponderată), comparăm:
 - **2 arhitecturi**: ResNet50 vs. MobileNetV2;
-- **2 strategii**: backbone înghețat vs. fine-tuning complet (opțional de la zero);
+- **2 strategii**: backbone înghețat vs. fine-tuning complet;
 - **2 etichetări**: pe pacient (oficial) vs. pe ochi (derivată din diagnostic
   keywords), pentru a cuantifica zgomotul de etichetare.
 Metrici: macro-F1, balanced accuracy, AUC, kappa și scorul final ODIR (media
